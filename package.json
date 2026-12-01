@@ -1,0 +1,21 @@
+{
+  "name": "rabbitmq-tryout",
+  "version": "1.0.0",
+  "description": "A web playground for learning RabbitMQ: declare queues and exchanges, publish, consume, peek, dead-letter, RPC and more.",
+  "type": "module",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js",
+    "send": "node examples/send.js",
+    "receive": "node examples/receive.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "amqplib": "^2.4.3",
+    "express": "^5.3.0"
+  }
+}

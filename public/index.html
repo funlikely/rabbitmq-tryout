@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RabbitMQ Tryout</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐇</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🐇 <strong>RabbitMQ Tryout</strong></div>
+    <div class="status"><span id="status-dot" class="dot"></span><span id="status-text">connecting…</span></div>
+    <div class="stats" id="stats"></div>
+    <div class="top-actions">
+      <a id="mgmt-link" href="http://localhost:15672" target="_blank" rel="noopener">Management UI ↗</a>
+      <button class="danger" id="reset-btn" title="Stop all consumers, delete all queues and non-built-in exchanges">Reset sandbox</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Scenarios ------------------------------------------------------------>
+    <section class="panel" id="scenarios-panel">
+      <div class="panel-head">
+        <h2>Guided scenarios</h2>
+        <span class="hint">Click <em>Set up</em> to build a topology, then use the <em>Try</em> buttons. Details in the README.</span>
+      </div>
+      <div id="scenarios" class="scenario-grid"></div>
+    </section>
+
+    <div class="columns">
+      <!-- Left column: actions ---------------------------------------------->
+      <div class="col">
+        <section class="panel">
+          <div class="panel-head"><h2>Publish</h2></div>
+          <form id="publish-form" class="form">
+            <label>Exchange <span class="muted">(empty = default exchange)</span>
+              <input name="exchange" list="exchange-names" placeholder='""' autocomplete="off" />
+            </label>
+            <label>Routing key <span class="muted">(default exchange: the queue name)</span>
+              <input name="routingKey" list="queue-names" placeholder="hello" autocomplete="off" />
+            </label>
+            <label>Body <span class="muted">placeholders: {{n}} {{ts}} {{uuid}} {{rand}}</span>
+              <textarea name="body" rows="3">Hello #{{n}}</textarea>
+            </label>
+            <div class="row">
+              <label>Count <input name="count" type="number" min="1" max="10000" value="1" /></label>
+              <label>Priority <input name="priority" type="number" min="0" max="255" placeholder="—" /></label>
+              <label>Expiration ms <input name="expiration" type="number" min="0" placeholder="—" /></label>
+            </div>
+            <label>Headers <span class="muted">(JSON, optional)</span>
+              <input name="headers" placeholder='{"format": "pdf"}' />
+            </label>
+            <div class="row checks">
+              <label class="check"><input type="checkbox" name="persistent" checked /> persistent</label>
+              <label class="check"><input type="checkbox" name="mandatory" checked /> mandatory (return if unroutable)</label>
+            </div>
+            <button type="submit" class="primary">Publish</button>
+            <div id="publish-result" class="result"></div>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Declare</h2>
+            <div class="tabs" data-tabs="declare">
+              <button type="button" data-tab="queue" class="active">Queue</button>
+              <button type="button" data-tab="exchange">Exchange</button>
+              <button type="button" data-tab="binding">Binding</button>
+            </div>
+          </div>
+
+          <form id="queue-form" class="form" data-tab-panel="declare:queue">
+            <div class="row">
+              <label class="grow">Name <input name="name" placeholder="my-queue (empty = server-named)" /></label>
+              <label>Type
+                <select name="queueType">
+                  <option value="">classic</option>
+                  <option value="quorum">quorum</option>
+                </select>
+              </label>
+            </div>
+            <div class="row checks">
+              <label class="check" title="RabbitMQ 4.x requires queues to be durable (non-durable non-exclusive queues are deprecated)"><input type="checkbox" name="durable" checked /> durable</label>
+              <label class="check" title="Delete the queue when its last consumer unsubscribes"><input type="checkbox" name="autoDelete" /> auto-delete</label>
+            </div>
+            <details>
+              <summary>Optional arguments (x-…)</summary>
+              <div class="row">
+                <label>Message TTL ms <input name="messageTtl" type="number" min="0" /></label>
+                <label>Max length <input name="maxLength" type="number" min="0" /></label>
+                <label>Overflow
+                  <select name="overflow">
+                    <option value="">drop-head</option>
+                    <option value="reject-publish">reject-publish</option>
+                    <option value="reject-publish-dlx">reject-publish-dlx</option>
+                  </select>
+                </label>
+              </div>
+              <div class="row">
+                <label>Dead-letter exchange <input name="deadLetterExchange" list="exchange-names" /></label>
+                <label>Dead-letter routing key <input name="deadLetterRoutingKey" /></label>
+              </div>
+              <div class="row">
+                <label>Max priority <input name="maxPriority" type="number" min="1" max="255" /></label>
+                <label>Delivery limit <span class="muted">(quorum)</span> <input name="deliveryLimit" type="number" min="0" /></label>
+                <label>Queue expires ms <input name="expires" type="number" min="1" /></label>
+              </div>
+            </details>
+            <button type="submit" class="primary">Declare queue</button>
+          </form>
+
+          <form id="exchange-form" class="form hidden" data-tab-panel="declare:exchange">
+            <div class="row">
+              <label class="grow">Name <input name="name" placeholder="my-exchange" required /></label>
+              <label>Type
+                <select name="type">
+                  <option>direct</option>
+                  <option>fanout</option>
+                  <option>topic</option>
+                  <option>headers</option>
+                </select>
+              </label>
+            </div>
+            <div class="row checks">
+              <label class="check"><input type="checkbox" name="durable" checked /> durable</label>
+              <label class="check"><input type="checkbox" name="autoDelete" /> auto-delete</label>
+              <label class="check"><input type="checkbox" name="internal" /> internal</label>
+            </div>
+            <label>Alternate exchange <span class="muted">(where unroutable messages go)</span>
+              <input name="alternateExchange" list="exchange-names" />
+            </label>
+            <button type="submit" class="primary">Declare exchange</button>
+            <div class="explain">
+              <b>direct</b>: exact routing-key match · <b>fanout</b>: every bound queue · <b>topic</b>: patterns with <code>*</code> / <code>#</code> · <b>headers</b>: match on headers
+            </div>
+          </form>
+
+          <form id="binding-form" class="form hidden" data-tab-panel="declare:binding">
+            <label>Source exchange <input name="exchange" list="exchange-names" required /></label>
+            <div class="row">
+              <label>Destination type
+                <select name="destType">
+                  <option value="queue">queue</option>
+                  <option value="exchange">exchange</option>
+                </select>
+              </label>
+              <label class="grow">Destination <input name="destination" list="queue-names" required /></label>
+            </div>
+            <label>Routing / binding key <input name="routingKey" placeholder="e.g. error, kern.*, #" /></label>
+            <label>Arguments <span class="muted">(JSON — for headers exchanges)</span>
+              <input name="arguments" placeholder='{"x-match": "all", "format": "pdf"}' />
+            </label>
+            <div class="row">
+              <button type="submit" class="primary">Bind</button>
+              <button type="button" id="unbind-btn">Unbind</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>Start a consumer</h2></div>
+          <form id="consumer-form" class="form">
+            <div class="row">
+              <label class="grow">Queue <input name="queue" list="queue-names" required /></label>
+              <label class="grow">Name <input name="name" placeholder="worker-1" /></label>
+            </div>
+            <div class="row">
+              <label>Prefetch <input name="prefetch" type="number" min="0" value="1" /></label>
+              <label>Work delay ms <input name="delayMs" type="number" min="0" value="500" /></label>
+              <label>Fail rate 0–1 <input name="failRate" type="number" min="0" max="1" step="0.05" value="0" /></label>
+            </div>
+            <div class="row">
+              <label>On failure
+                <select name="failAction">
+                  <option value="requeue">reject + requeue</option>
+                  <option value="nack-requeue">nack + requeue</option>
+                  <option value="dead-letter">reject, no requeue (dead-letter)</option>
+                </select>
+              </label>
+              <label>Mode
+                <select name="mode">
+                  <option value="worker">worker</option>
+                  <option value="rpc">RPC server (fib)</option>
+                </select>
+              </label>
+            </div>
+            <label class="check"><input type="checkbox" name="autoAck" /> auto-ack (no acknowledgements — risky!)</label>
+            <button type="submit" class="primary">Start consumer</button>
+            <div class="explain">Messages containing <code>poison</code> always fail.</div>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2>RPC call</h2></div>
+          <form id="rpc-form" class="form">
+            <div class="row">
+              <label>fib(n) <input name="n" type="number" min="0" max="1000" value="30" /></label>
+              <label class="grow">Queue <input name="queue" value="rpc_queue" list="queue-names" /></label>
+            </div>
+            <button type="submit" class="primary">Call</button>
+            <div id="rpc-result" class="result"></div>
+          </form>
+        </section>
+      </div>
+
+      <!-- Right column: observe --------------------------------------------->
+      <div class="col wide">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Queues</h2>
+            <span class="hint">Ready = waiting · Unacked = delivered, not yet acknowledged</span>
+          </div>
+          <div class="table-wrap">
+            <table id="queues-table">
+              <thead>
+                <tr>
+                  <th>Queue</th><th class="num">Ready</th><th class="num">Unacked</th><th class="num">Consumers</th>
+                  <th class="num">In/s</th><th class="num">Out/s</th><th>Actions</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Consumers <span class="muted small">(running in this app)</span></h2>
+            <button type="button" id="stop-all-btn" class="small">Stop all</button>
+          </div>
+          <div class="table-wrap">
+            <table id="consumers-table">
+              <thead>
+                <tr>
+                  <th>Name</th><th>Queue</th><th class="num">Prefetch</th><th>Delay ms</th><th>Fail rate</th><th>On fail</th>
+                  <th class="num">Recv</th><th class="num">Ack</th><th class="num">Requeue</th><th class="num">DLX</th><th class="num">Busy</th><th>Status</th><th></th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Exchanges &amp; bindings</h2>
+            <label class="check small"><input type="checkbox" id="show-builtin" /> show built-in (amq.*)</label>
+          </div>
+          <div id="exchanges"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Live event log</h2>
+            <div class="row tight">
+              <select id="log-filter" class="small">
+                <option value="">all events</option>
+                <option value="publish">publish</option>
+                <option value="deliver">deliver</option>
+                <option value="ack">ack</option>
+                <option value="nack,reject,return">nack / reject / return</option>
+                <option value="declare,delete">declare / delete</option>
+                <option value="consumer">consumer</option>
+                <option value="error">error</option>
+              </select>
+              <button type="button" id="log-pause" class="small">Pause</button>
+              <button type="button" id="log-clear" class="small">Clear</button>
+            </div>
+          </div>
+          <div id="log" class="log"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <dialog id="msg-dialog">
+    <div class="dialog-head">
+      <h3 id="msg-title">Messages</h3>
+      <button type="button" id="msg-close">✕</button>
+    </div>
+    <div id="msg-body"></div>
+  </dialog>
+
+  <div id="toasts"></div>
+
+  <datalist id="queue-names"></datalist>
+  <datalist id="exchange-names"></datalist>
+
+  <script src="app.js"></script>
+</body>
+</html>
